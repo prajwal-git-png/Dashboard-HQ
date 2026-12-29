@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "A deployed web application entry saved in the user's personal launch deck.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the project owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the deployed project."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 500,
+          "pattern": "^https?://.+",
+          "description": "Live deployed URL opened on one tap."
+        },
+        "repoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "pattern": "^(|https?://.+)$",
+          "description": "Optional source repository URL."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Short summary of what the project does."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Web App", "Tool", "Experiment", "API", "Landing"],
+          "description": "Primary project category."
+        },
+        "host": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 48,
+          "description": "Hosting provider label."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "pattern": "^(|https?://.+|/src/assets/.+)$",
+          "description": "Optional preview thumbnail URL or bundled asset path."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the project is featured in the hero launch card."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Manual display order index."
+        },
+        "lastStatus": {
+          "type": "string",
+          "enum": ["online", "degraded", "offline", "unknown"],
+          "description": "Result of the most recent live HTTP status check."
+        },
+        "lastHttpCode": {
+          "type": "number",
+          "description": "HTTP status code from the last check, or 0 if unreachable."
+        },
+        "lastLatencyMs": {
+          "type": "number",
+          "description": "Response time in milliseconds from the last check."
+        },
+        "lastCheckedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "ISO timestamp string of the most recent status check."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "url",
+        "repoUrl",
+        "description",
+        "category",
+        "host",
+        "thumbnailUrl",
+        "pinned",
+        "sortOrder",
+        "lastStatus",
+        "lastHttpCode",
+        "lastLatencyMs",
+        "lastCheckedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Tracks workspace preferences and one-time sample deck seeding without PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "hasSeeded": {
+          "type": "boolean",
+          "description": "True once sample projects have been added by the user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["ownerId", "hasSeeded", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Per-user private collection of deployed project entries."
+    },
+    "/users/{userId}/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Per-user workspace metadata document (metaId='workspace')."
+    }
+  }
+}

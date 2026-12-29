@@ -1,0 +1,6 @@
+{
+  "name": "Launchdeck",
+  "description": "Mobile-friendly Swiss minimalist launcher for your deployed projects with preview thumbnails, one-tap launch, and live status checks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

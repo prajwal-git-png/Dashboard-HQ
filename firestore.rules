@@ -1,0 +1,185 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPathOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // --- Entity Validation Blueprints (synchronized with firebase-blueprint.json) ---
+    function isValidHttpUrl(val, allowEmpty) {
+      return val is string
+        && val.size() <= 500
+        && (allowEmpty ? val.matches('^(|https?://.+)$') : (val.size() >= 8 && val.matches('^https?://.+')));
+    }
+
+    function isValidThumbnailUrl(val) {
+      return val is string
+        && val.size() <= 600
+        && val.matches('^(|https?://.+|/src/assets/.+)$');
+    }
+
+    function isValidProject(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'url',
+          'repoUrl',
+          'description',
+          'category',
+          'host',
+          'thumbnailUrl',
+          'pinned',
+          'sortOrder',
+          'lastStatus',
+          'lastHttpCode',
+          'lastLatencyMs',
+          'lastCheckedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'url',
+          'repoUrl',
+          'description',
+          'category',
+          'host',
+          'thumbnailUrl',
+          'pinned',
+          'sortOrder',
+          'lastStatus',
+          'lastHttpCode',
+          'lastLatencyMs',
+          'lastCheckedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isValidHttpUrl(data.url, false)
+        && isValidHttpUrl(data.repoUrl, true)
+        && data.description is string && data.description.size() <= 240
+        && data.category is string && data.category in ['Web App', 'Tool', 'Experiment', 'API', 'Landing']
+        && data.host is string && data.host.size() <= 48
+        && isValidThumbnailUrl(data.thumbnailUrl)
+        && data.pinned is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000000
+        && data.lastStatus is string && data.lastStatus in ['online', 'degraded', 'offline', 'unknown']
+        && data.lastHttpCode is number && data.lastHttpCode >= 0 && data.lastHttpCode <= 599
+        && data.lastLatencyMs is number && data.lastLatencyMs >= 0 && data.lastLatencyMs <= 60000
+        && data.lastCheckedAt is string && data.lastCheckedAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMeta(data, userId) {
+      return data.keys().hasAll(['ownerId', 'hasSeeded', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'hasSeeded', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.hasSeeded is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isPathOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow get: if isValidId(userId) && isValidId(projectId) && isPathOwner(userId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isValidId(userId)
+        && isValidId(projectId)
+        && isPathOwner(userId)
+        && isValidProject(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isValidId(projectId)
+        && isPathOwner(userId)
+        && isValidProject(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Edit project details
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'url', 'repoUrl', 'description', 'category', 'host', 'thumbnailUrl', 'pinned', 'sortOrder', 'updatedAt'
+          ]) ||
+          // Action: Toggle pinned state
+          incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt']) ||
+          // Action: Record live status check
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastStatus', 'lastHttpCode', 'lastLatencyMs', 'lastCheckedAt', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId)
+        && isValidId(projectId)
+        && isPathOwner(userId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/meta/{metaId} {
+      allow list: if false;
+      allow get: if isValidId(userId) && metaId == 'workspace' && isPathOwner(userId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isValidId(userId)
+        && metaId == 'workspace'
+        && isPathOwner(userId)
+        && isValidWorkspaceMeta(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && metaId == 'workspace'
+        && isPathOwner(userId)
+        && isValidWorkspaceMeta(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['hasSeeded', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}
