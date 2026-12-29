@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   ArrowUpRight,
-  Grid2x2,
+  LayoutGrid,
+  List,
   LogOut,
   Plus,
   RefreshCw,
@@ -12,9 +12,13 @@ import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/aut
 import ColorBends from './components/ColorBends';
 import ReflectiveCard from './components/ReflectiveCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ProjectCard, formatHostname, formatStatusLabel } from './components/ProjectCard';
+import {
+  ProjectCard,
+  ProjectListRow,
+  formatHostname,
+  formatStatusLabel,
+} from './components/ProjectCard';
 import { ProjectFormDrawer } from './components/ProjectFormDrawer';
-import { StatusTable } from './components/StatusTable';
 import { SAMPLE_PROJECTS } from './data/samples';
 import { auth, googleProvider } from './lib/firebase';
 import {
@@ -52,6 +56,24 @@ function getStatusDotColor(status: ProjectRecord['lastStatus']): string {
   }
 }
 
+function BrandIcon() {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 64 64"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect width="64" height="64" rx="10" fill="#000000" />
+      <path d="M19 45L45 19" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="square" />
+      <path d="M25 19H45V39" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="square" />
+      <rect x="17" y="17" width="6" height="6" fill="#B38B6D" />
+    </svg>
+  );
+}
+
 function DashboardApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -63,6 +85,7 @@ function DashboardApp() {
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'All' | ProjectCategory>('All');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [checkingIds, setCheckingIds] = useState<Set<string>>(new Set());
   const [checkingAll, setCheckingAll] = useState(false);
 
@@ -78,7 +101,7 @@ function DashboardApp() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(''), 3400);
+    const t = window.setTimeout(() => setToast(''), 2800);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -107,7 +130,7 @@ function DashboardApp() {
       (err) => {
         console.error(err);
         setLoadingProjects(false);
-        showToast('Could not sync projects. Check your connection.');
+        showToast('Could not sync projects.');
       },
     );
     return unsubscribe;
@@ -123,8 +146,7 @@ function DashboardApp() {
       return (
         p.name.toLowerCase().includes(q) ||
         p.url.toLowerCase().includes(q) ||
-        p.host.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q)
+        p.host.toLowerCase().includes(q)
       );
     });
   }, [activeProjects, categoryFilter, search]);
@@ -137,21 +159,20 @@ function DashboardApp() {
   const stats = useMemo(() => {
     const total = activeProjects.length;
     const online = activeProjects.filter((p) => p.lastStatus === 'online').length;
-    const issues = activeProjects.filter((p) => p.lastStatus === 'offline' || p.lastStatus === 'degraded').length;
     const measured = activeProjects.filter((p) => p.lastLatencyMs > 0);
     const avgLatency = measured.length
       ? Math.round(measured.reduce((sum, p) => sum + p.lastLatencyMs, 0) / measured.length)
       : 0;
-    return { total, online, issues, avgLatency };
+    return { total, online, avgLatency };
   }, [activeProjects]);
 
   const handleSignIn = async () => {
     setAuthBusy(true);
     try {
       await signInWithPopup(auth, googleProvider);
-      showToast('Signed in. Your launch deck is synced.');
+      showToast('Signed in.');
     } catch {
-      showToast('Sign-in was canceled or blocked.');
+      showToast('Sign-in canceled.');
     } finally {
       setAuthBusy(false);
     }
@@ -164,7 +185,7 @@ function DashboardApp() {
       setEditingProject(null);
       showToast('Signed out.');
     } catch {
-      showToast('Unable to sign out right now.');
+      showToast('Could not sign out.');
     }
   };
 
@@ -173,9 +194,9 @@ function DashboardApp() {
     setSeeding(true);
     try {
       const seeded = await seedSampleProjectsOnce(user.uid);
-      showToast(seeded ? 'Added sample projects to your deck.' : 'Sample projects were already added once.');
+      showToast(seeded ? 'Added sample builds.' : 'Samples already loaded.');
     } catch {
-      showToast('Unable to add sample projects.');
+      showToast('Could not load samples.');
     } finally {
       setSeeding(false);
     }
@@ -209,10 +230,10 @@ function DashboardApp() {
           ),
         );
       }
-      const codePart = result.httpCode > 0 ? ` (${result.httpCode})` : '';
-      showToast(`${project.name}: ${formatStatusLabel(result.status)}${codePart}`);
+      const code = result.httpCode > 0 ? ` ${result.httpCode}` : '';
+      showToast(`${project.name}: ${formatStatusLabel(result.status)}${code}`);
     } catch {
-      showToast(`Status check failed for ${project.name}.`);
+      showToast(`Check failed for ${project.name}.`);
     } finally {
       setCheckingIds((prev) => {
         const next = new Set(prev);
@@ -225,8 +246,7 @@ function DashboardApp() {
   const handleCheckAll = async () => {
     if (!activeProjects.length || checkingAll) return;
     setCheckingAll(true);
-    const ids = new Set(activeProjects.map((p) => p.id));
-    setCheckingIds(ids);
+    setCheckingIds(new Set(activeProjects.map((p) => p.id)));
 
     try {
       const targets = activeProjects.slice(0, 20);
@@ -256,9 +276,9 @@ function DashboardApp() {
           }),
         );
       }
-      showToast(`Checked ${targets.length} deployed ${targets.length === 1 ? 'link' : 'links'}.`);
+      showToast(`Checked ${targets.length} links.`);
     } catch {
-      showToast('Unable to complete status check.');
+      showToast('Status check failed.');
     } finally {
       setCheckingIds(new Set());
       setCheckingAll(false);
@@ -285,7 +305,7 @@ function DashboardApp() {
     try {
       if (editingProject) {
         await updateProjectDetails(user.uid, editingProject.id, input, editingProject.sortOrder);
-        showToast(`Updated ${input.name}.`);
+        showToast(`Saved ${input.name}.`);
       } else {
         const nextOrder = projects.length ? Math.max(...projects.map((p) => p.sortOrder)) + 1 : 0;
         await createProject(user.uid, input, nextOrder);
@@ -307,7 +327,7 @@ function DashboardApp() {
       setEditingProject(null);
       showToast(`Removed ${project.name}.`);
     } catch {
-      showToast('Unable to remove project.');
+      showToast('Could not remove project.');
     } finally {
       setSaving(false);
     }
@@ -317,9 +337,8 @@ function DashboardApp() {
     if (!user) return;
     try {
       await toggleProjectPinned(user.uid, project.id, !project.pinned);
-      showToast(project.pinned ? `Unpinned ${project.name}.` : `Pinned ${project.name} to hero.`);
     } catch {
-      showToast('Could not update pinned state.');
+      showToast('Could not update pin.');
     }
   };
 
@@ -327,108 +346,83 @@ function DashboardApp() {
 
   return (
     <div className="min-h-screen bg-white text-black pb-20 md:pb-0">
-      {/* Top Bar Contract: 3 clean single-line zones */}
+      {/* Minimal 3-Zone Header */}
       <header className="sticky top-0 z-40 h-14 bg-white/95 backdrop-blur-sm border-b border-[#E5E7EB]">
-        <div className="max-w-[72rem] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
+        <div className="max-w-[72rem] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
           <a
             href="#top"
-            className="text-lg font-medium tracking-[-0.02em] text-black whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 text-[17px] font-medium tracking-[-0.025em] text-black whitespace-nowrap shrink-0"
           >
+            <BrandIcon />
             Launchdeck
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs uppercase tracking-[0.1em] text-[#4B5563]">
-            <a href="#featured" className="hover:text-black transition-colors whitespace-nowrap shrink-0">
-              Featured
-            </a>
-            <a href="#projects" className="hover:text-black transition-colors whitespace-nowrap shrink-0">
-              Projects
-            </a>
-            <a href="#status" className="hover:text-black transition-colors whitespace-nowrap shrink-0">
-              Status
-            </a>
+          <div className="flex items-center gap-4 shrink-0">
             {user && (
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="hover:text-black transition-colors whitespace-nowrap shrink-0 uppercase cursor-pointer inline-flex items-center gap-1.5"
+                aria-label="Sign out"
+                className="hidden sm:inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.08em] text-[#4B5563] hover:text-black transition-colors cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                 Sign out
               </button>
             )}
-          </nav>
-
-          <div className="flex items-center shrink-0">
-            {user ? (
-              <button
-                type="button"
-                onClick={openAddDrawer}
-                className="swiss-button min-h-[38px] py-2 px-4 text-xs"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                Add project
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSignIn}
-                disabled={authBusy}
-                className="swiss-button min-h-[38px] py-2 px-4 text-xs"
-              >
-                {authBusy ? 'Signing in…' : 'Sign in'}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={user ? openAddDrawer : handleSignIn}
+              disabled={authBusy}
+              className="swiss-button min-h-[38px] py-2 px-4 text-xs"
+            >
+              {user ? (
+                <>
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  Add
+                </>
+              ) : authBusy ? (
+                'Signing in…'
+              ) : (
+                'Sign in'
+              )}
+            </button>
           </div>
         </div>
       </header>
 
       <main id="top">
-        {/* Hero Band powered by ColorBends + ReflectiveCard */}
-        <section
-          id="featured"
-          className="relative bg-black text-white overflow-hidden"
-        >
+        {/* Compact Atmospheric Hero with ColorBends + ReflectiveCard */}
+        <section className="relative bg-black text-white overflow-hidden">
           <div className="absolute inset-0 pointer-events-none opacity-85">
             <ColorBends
               colors={COLOR_BENDS_PALETTE}
               rotation={90}
-              speed={0.2}
+              speed={0.22}
               scale={1}
               frequency={1}
               warpStrength={1}
               mouseInfluence={1}
-              noise={0.15}
+              noise={0.14}
               parallax={0.5}
               iterations={1}
-              intensity={1.35}
+              intensity={1.4}
               bandWidth={6}
               transparent
             />
           </div>
-          {/* Contrast scrim guaranteeing WCAG AA legibility for white hero copy */}
-          <div className="absolute inset-0 bg-black/50 pointer-events-none" aria-hidden="true" />
+          <div className="absolute inset-0 bg-black/48 pointer-events-none" aria-hidden="true" />
 
-          <div className="relative z-10 max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-14 md:py-20">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
+          <div className="relative z-10 max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
               <div className="lg:col-span-7">
-                <p className="eyebrow eyebrow--inverse mb-4">
-                  Deployed App Index
-                  {user && (
-                    <>
-                      <span className="mx-2" aria-hidden="true">·</span>
-                      Synced
-                    </>
-                  )}
-                </p>
-                <h1 className="text-[clamp(2.5rem,5vw,4.25rem)] font-light text-white tracking-[-0.025em] leading-[1.05] max-w-xl">
-                  Open any live build in one tap.
+                <h1 className="text-[clamp(2.5rem,5.5vw,4.5rem)] font-light text-white tracking-[-0.03em] leading-[1.02] max-w-lg">
+                  Shipped builds. One tap.
                 </h1>
-                <p className="mt-5 text-base sm:text-lg text-white/85 max-w-lg leading-relaxed font-normal">
-                  Skip digging through repositories to find preview links. Launchdeck keeps your deployed prototypes, thumbnails, and live HTTP checks in one clean grid.
+                <p className="mt-4 text-base text-white/80 max-w-md font-normal">
+                  Your live deployments, previewed and checked in one clean place.
                 </p>
 
-                <div className="mt-8 flex flex-wrap items-center gap-3">
+                <div className="mt-7 flex flex-wrap items-center gap-3">
                   {featuredProject ? (
                     <a
                       href={featuredUrl}
@@ -445,7 +439,8 @@ function DashboardApp() {
                       onClick={openAddDrawer}
                       className="swiss-button swiss-button--inverse swiss-hero-focus"
                     >
-                      Add first project
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      Add project
                     </button>
                   )}
 
@@ -459,12 +454,6 @@ function DashboardApp() {
                     {checkingAll ? 'Checking…' : 'Check all'}
                   </button>
                 </div>
-
-                {!user && authReady && (
-                  <p className="mt-5 text-xs text-white/75 tracking-[0.02em]">
-                    Preview mode shown below. Sign in with Google to save, edit, and sync across mobile and desktop.
-                  </p>
-                )}
               </div>
 
               <div className="lg:col-span-5 flex justify-center lg:justify-end">
@@ -472,36 +461,34 @@ function DashboardApp() {
                   href={featuredUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label={featuredProject ? `Launch featured project ${featuredProject.name}` : 'Launch featured project'}
-                  className="block rounded-[24px] swiss-hero-focus"
+                  aria-label={featuredProject ? `Open ${featuredProject.name}` : 'Featured project'}
+                  className="block rounded-[20px] swiss-hero-focus"
                 >
                   <ReflectiveCard
-                    name={featuredProject ? featuredProject.name : 'No project pinned'}
+                    name={featuredProject ? featuredProject.name : 'Launchdeck'}
                     role={
                       featuredProject
-                        ? `${featuredProject.host || 'Live'} · ${formatHostname(featuredProject.url)}`
-                        : 'Add your first deployed link'
+                        ? formatHostname(featuredProject.url)
+                        : 'Pin any project here'
                     }
-                    badge={featuredProject ? featuredProject.category : 'Launchdeck'}
+                    badge={featuredProject ? featuredProject.category : 'Pinned'}
                     status={featuredProject ? formatStatusLabel(featuredProject.lastStatus) : 'Ready'}
                     statusColor={getStatusDotColor(featuredProject?.lastStatus || 'unknown')}
-                    idLabel={featuredProject && featuredProject.lastHttpCode > 0 ? 'Last check' : 'Tap to launch'}
+                    idLabel={featuredProject && featuredProject.lastHttpCode > 0 ? 'Status' : 'Quick launch'}
                     idValue={
                       featuredProject && featuredProject.lastHttpCode > 0
-                        ? `HTTP ${featuredProject.lastHttpCode} · ${featuredProject.lastLatencyMs} ms`
-                        : featuredProject
-                          ? formatHostname(featuredProject.url)
-                          : '0000 0000'
+                        ? `${featuredProject.lastHttpCode} · ${featuredProject.lastLatencyMs} ms`
+                        : 'Tap to open'
                     }
                     theme="dark"
-                    width={312}
-                    height={390}
+                    width={300}
+                    height={340}
                     radius={20}
                     tint="#ffffff"
                     metalness={0.95}
-                    roughness={0.32}
+                    roughness={0.3}
                     blurStrength={6}
-                    shine={1}
+                    shine={1.05}
                     glare={0.45}
                   />
                 </a>
@@ -510,47 +497,27 @@ function DashboardApp() {
           </div>
         </section>
 
-        {/* Full-width 4-Column Summary Strip */}
-        <section className="bg-white swiss-section">
-          <div className="max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-              <div className="border-t border-black pt-3">
-                <p className="eyebrow">Total builds</p>
-                <p className="text-3xl font-light tabular-nums text-black mt-1">{stats.total}</p>
-              </div>
-              <div className="border-t border-black pt-3">
-                <p className="eyebrow">Online</p>
-                <p className="text-3xl font-light tabular-nums text-[#15803D] mt-1">{stats.online}</p>
-              </div>
-              <div className="border-t border-black pt-3">
-                <p className="eyebrow">Needs attention</p>
-                <p className={`text-3xl font-light tabular-nums mt-1 ${stats.issues > 0 ? 'text-[#B91C1C]' : 'text-black'}`}>
-                  {stats.issues}
-                </p>
-              </div>
-              <div className="border-t border-black pt-3">
-                <p className="eyebrow">Avg response</p>
-                <p className="text-3xl font-light tabular-nums text-black mt-1">
-                  {stats.avgLatency > 0 ? `${stats.avgLatency} ms` : '—'}
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Project Grid Band */}
-        <section id="projects" className="bg-white swiss-section">
-          <div className="max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-14 md:py-20">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
-              <div>
-                <p className="eyebrow mb-2">Directory</p>
-                <h2 className="text-3xl sm:text-4xl font-light text-black">
-                  Deployed projects
-                </h2>
+        {/* Minimalist Projects Band */}
+        <section id="projects" className="bg-white">
+          <div className="max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
+            {/* Compact Toolbar: Summary · Search · View toggle */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-[#E5E7EB]">
+              <div className="flex items-baseline gap-2.5 text-sm text-[#4B5563] tabular-nums">
+                <span className="text-black font-medium">
+                  {stats.total} {stats.total === 1 ? 'build' : 'builds'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{stats.online} online</span>
+                {stats.avgLatency > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-xs">{stats.avgLatency} ms avg</span>
+                  </>
+                )}
               </div>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
-                <div className="relative flex-1 sm:w-64">
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                <div className="relative flex-1 md:w-60">
                   <Search
                     className="w-4 h-4 text-[#4B5563] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
@@ -559,26 +526,41 @@ function DashboardApp() {
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filter by name or host…"
-                    aria-label="Filter deployed projects"
-                    className="swiss-input pl-9"
+                    placeholder="Search builds…"
+                    aria-label="Search deployed projects"
+                    className="swiss-input min-h-[40px] py-2 pl-9 text-sm"
                   />
                 </div>
-                {user && (
+
+                <div className="flex border border-black shrink-0" role="group" aria-label="View mode">
                   <button
                     type="button"
-                    onClick={openAddDrawer}
-                    className="swiss-button"
+                    onClick={() => setViewMode('grid')}
+                    aria-label="Card grid view"
+                    aria-pressed={viewMode === 'grid'}
+                    className={`min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors cursor-pointer ${
+                      viewMode === 'grid' ? 'bg-black text-white' : 'bg-white text-black hover:bg-[#F5F1E8]'
+                    }`}
                   >
-                    <Plus className="w-4 h-4" aria-hidden="true" />
-                    New link
+                    <LayoutGrid className="w-4 h-4" aria-hidden="true" />
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    aria-label="Compact list view"
+                    aria-pressed={viewMode === 'list'}
+                    className={`min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors cursor-pointer ${
+                      viewMode === 'list' ? 'bg-black text-white' : 'bg-white text-black hover:bg-[#F5F1E8]'
+                    }`}
+                  >
+                    <List className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Category filter bar */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-8 border-b border-[#E5E7EB]">
+            {/* Minimal Category Underline Filter */}
+            <div className="flex items-center gap-5 overflow-x-auto py-4 mb-6">
               {(['All', ...PROJECT_CATEGORIES] as const).map((cat) => {
                 const active = categoryFilter === cat;
                 return (
@@ -586,10 +568,10 @@ function DashboardApp() {
                     key={cat}
                     type="button"
                     onClick={() => setCategoryFilter(cat)}
-                    className={`min-h-[40px] px-4 py-2 text-xs uppercase tracking-[0.08em] whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                    className={`text-xs uppercase tracking-[0.1em] whitespace-nowrap shrink-0 pb-1.5 border-b-2 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-black text-white border-black'
-                        : 'bg-white text-black border-transparent hover:border-[#B38B6D]'
+                        ? 'text-black border-black font-medium'
+                        : 'text-[#4B5563] border-transparent hover:text-black'
                     }`}
                   >
                     {cat}
@@ -599,28 +581,24 @@ function DashboardApp() {
             </div>
 
             {loadingProjects ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-10">
                 {[0, 1, 2].map((i) => (
                   <div key={i} className="border-t-2 border-[#E5E7EB] pt-5 animate-pulse">
-                    <div className="h-3 w-32 bg-[#F5F1E8] mb-3" />
-                    <div className="w-full aspect-[16/9] bg-[#F5F1E8] mb-4" />
-                    <div className="h-6 w-48 bg-[#F5F1E8] mb-2" />
-                    <div className="h-3 w-36 bg-[#F5F1E8]" />
+                    <div className="w-full aspect-[16/10] bg-[#F5F1E8] mb-4" />
+                    <div className="h-5 w-40 bg-[#F5F1E8] mb-2" />
+                    <div className="h-3 w-28 bg-[#F5F1E8]" />
                   </div>
                 ))}
               </div>
             ) : !activeProjects.length && user ? (
-              <div className="border-t-2 border-black py-12 max-w-xl">
-                <p className="eyebrow mb-2">Empty Deck</p>
-                <h3 className="text-2xl font-light text-black mb-3">
-                  Your launch deck is ready.
-                </h3>
-                <p className="text-sm text-[#4B5563] mb-6 leading-relaxed">
-                  Add your first deployed URL to open it in one tap from your phone, or load four sample projects to explore the layout and status checks.
+              <div className="border-t-2 border-black py-12 max-w-md">
+                <h2 className="text-2xl font-light text-black mb-2">No builds yet.</h2>
+                <p className="text-sm text-[#4B5563] mb-6">
+                  Add a live URL to open it in one tap, or load samples to try it out.
                 </p>
                 <div className="flex flex-wrap gap-3">
                   <button type="button" onClick={openAddDrawer} className="swiss-button">
-                    Add first project
+                    Add project
                   </button>
                   <button
                     type="button"
@@ -628,25 +606,25 @@ function DashboardApp() {
                     disabled={seeding}
                     className="swiss-button swiss-button--outline"
                   >
-                    {seeding ? 'Adding…' : 'Load sample projects'}
+                    {seeding ? 'Loading…' : 'Load samples'}
                   </button>
                 </div>
               </div>
             ) : !filteredProjects.length ? (
-              <div className="border-t border-[#E5E7EB] py-12 text-sm text-[#4B5563]">
-                No projects match your current filter.
+              <div className="py-12 text-sm text-[#4B5563]">
+                No matches.
                 <button
                   type="button"
                   onClick={() => {
                     setSearch('');
                     setCategoryFilter('All');
                   }}
-                  className="ml-3 underline text-black cursor-pointer"
+                  className="ml-2 underline text-black cursor-pointer"
                 >
-                  Clear filters
+                  Reset
                 </button>
               </div>
-            ) : (
+            ) : viewMode === 'grid' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-12">
                 {filteredProjects.map((project) => (
                   <ProjectCard
@@ -660,91 +638,63 @@ function DashboardApp() {
                   />
                 ))}
               </div>
-            )}
-          </div>
-        </section>
-
-        {/* Warm Paper Band: Status Matrix */}
-        <section id="status" className="band swiss-section">
-          <div className="max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-14 md:py-20">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-              <div>
-                <p className="eyebrow mb-2">Live Health</p>
-                <h2 className="text-3xl sm:text-4xl font-light text-black">
-                  Endpoint status checks
-                </h2>
+            ) : (
+              <div className="border-t-2 border-black">
+                {filteredProjects.map((project) => (
+                  <ProjectListRow
+                    key={project.id}
+                    project={project}
+                    isChecking={checkingIds.has(project.id)}
+                    canEdit={Boolean(user)}
+                    onCheckStatus={handleCheckOne}
+                    onTogglePin={handleTogglePin}
+                    onEdit={openEditDrawer}
+                  />
+                ))}
               </div>
-              <button
-                type="button"
-                onClick={handleCheckAll}
-                disabled={checkingAll || !activeProjects.length}
-                className="swiss-button swiss-button--outline"
-              >
-                <RefreshCw className={`w-4 h-4 ${checkingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
-                {checkingAll ? 'Checking all…' : 'Check all links'}
-              </button>
-            </div>
+            )}
 
-            <StatusTable
-              projects={activeProjects}
-              checkingIds={checkingIds}
-              onCheckOne={handleCheckOne}
-            />
+            {!user && authReady && (
+              <div className="mt-14 pt-6 border-t border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <p className="text-sm text-[#4B5563]">
+                  Previewing sample builds. Sign in to save and sync your own links.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSignIn}
+                  disabled={authBusy}
+                  className="swiss-button swiss-button--outline"
+                >
+                  Sign in with Google
+                </button>
+              </div>
+            )}
           </div>
         </section>
       </main>
 
-      {/* Quiet Swiss Footer */}
-      <footer className="bg-white swiss-section">
-        <div className="max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#4B5563]">
-          <span>Launchdeck — Deployed project index</span>
-          {user ? (
-            <div className="flex items-center gap-4">
-              <span className="truncate max-w-[220px]">{user.email}</span>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="text-black underline cursor-pointer whitespace-nowrap"
-              >
-                Sign out
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleSignIn}
-              className="text-black underline cursor-pointer whitespace-nowrap"
-            >
-              Sign in with Google
-            </button>
-          )}
-        </div>
-      </footer>
-
-      {/* Mobile Thumb-Zone Bottom Bar (56px, paired with 56px top bar = 112px < 15% of mobile viewport) */}
+      {/* Mobile Bottom Thumb Bar (56px) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white border-t border-[#E5E7EB] grid grid-cols-4 pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white border-t border-[#E5E7EB] grid grid-cols-3 pb-safe"
       >
-        <a
-          href="#projects"
-          className="flex flex-col items-center justify-center gap-0.5 text-black text-[10px] uppercase tracking-[0.06em]"
+        <button
+          type="button"
+          onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
+          className="flex flex-col items-center justify-center gap-0.5 text-black text-[10px] uppercase tracking-[0.08em] cursor-pointer"
         >
-          <Grid2x2 className="w-4 h-4" aria-hidden="true" />
-          Projects
-        </a>
-        <a
-          href="#status"
-          className="flex flex-col items-center justify-center gap-0.5 text-black text-[10px] uppercase tracking-[0.06em]"
-        >
-          <Activity className="w-4 h-4" aria-hidden="true" />
-          Status
-        </a>
+          {viewMode === 'grid' ? (
+            <List className="w-4 h-4" aria-hidden="true" />
+          ) : (
+            <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+          )}
+          {viewMode === 'grid' ? 'List' : 'Grid'}
+        </button>
         <button
           type="button"
           onClick={handleCheckAll}
           disabled={checkingAll || !activeProjects.length}
-          className="flex flex-col items-center justify-center gap-0.5 text-black text-[10px] uppercase tracking-[0.06em] cursor-pointer disabled:opacity-40"
+          className="flex flex-col items-center justify-center gap-0.5 text-black text-[10px] uppercase tracking-[0.08em] cursor-pointer disabled:opacity-40"
         >
           <RefreshCw className={`w-4 h-4 ${checkingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
           Check
@@ -752,19 +702,18 @@ function DashboardApp() {
         <button
           type="button"
           onClick={openAddDrawer}
-          className="flex flex-col items-center justify-center gap-0.5 bg-black text-white text-[10px] uppercase tracking-[0.06em] cursor-pointer"
+          className="flex flex-col items-center justify-center gap-0.5 bg-black text-white text-[10px] uppercase tracking-[0.08em] cursor-pointer"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           {user ? 'Add' : 'Sign in'}
         </button>
       </nav>
 
-      {/* Subtle Toast Notice */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-18 md:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-auto z-50 bg-black text-white px-5 py-3 text-xs uppercase tracking-[0.08em] border border-white/20"
+          className="fixed bottom-16 md:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-auto z-50 bg-black text-white px-5 py-3 text-xs uppercase tracking-[0.08em]"
         >
           {toast}
         </div>
